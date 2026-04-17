@@ -406,6 +406,611 @@ class NetworkGraph {
             this.highlightMode = !this.highlightMode;
             e.target.classList.toggle('active');
         });
+        
+        document.getElementById('importBtn').addEventListener('click', () => {
+            this.importData();
+        });
+        
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            this.exportData();
+        });
+        
+        document.getElementById('analyzeBtn').addEventListener('click', () => {
+            this.analyzeNetwork();
+        });
+        
+        document.getElementById('closePanel').addEventListener('click', () => {
+            document.getElementById('analysisPanel').classList.remove('active');
+        });
+    }
+    
+    importData() {
+        const fileInput = document.getElementById('importFile');
+        const file = fileInput.files[0];
+        
+        if (!file) {
+            alert('请先选择一个文件');
+            return;
+        }
+        
+        const reader = new FileReader();
+        const extension = file.name.split('.').pop().toLowerCase();
+        
+        reader.onload = (e) => {
+            try {
+                let data;
+                
+                switch (extension) {
+                    case 'json':
+                        data = this.parseJSON(e.target.result);
+                        break;
+                    case 'csv':
+                        data = this.parseCSV(e.target.result);
+                        break;
+                    case 'graphml':
+                        data = this.parseGraphML(e.target.result);
+                        break;
+                    default:
+                        throw new Error('不支持的文件格式');
+                }
+                
+                this.loadNetworkData(data);
+                alert('数据导入成功！');
+            } catch (error) {
+                alert('导入失败: ' + error.message);
+            }
+        };
+        
+        reader.readAsText(file);
+    }
+    
+    parseJSON(content) {
+        const data = JSON.parse(content);
+        
+        if (!data.nodes || !Array.isArray(data.nodes)) {
+            throw new Error('JSON格式错误: 缺少nodes数组');
+        }
+        
+        return {
+            nodes: data.nodes,
+            links: data.links || []
+        };
+    }
+    
+    parseCSV(content) {
+        const lines = content.trim().split('\n');
+        const headers = lines[0].split(',').map(h => h.trim());
+        
+        const isNodeCSV = headers.includes('id') && headers.includes('name');
+        
+        if (isNodeCSV) {
+            const nodes = [];
+            const links = [];
+            
+            for (let i = 1; i < lines.length; i++) {
+                const values = lines[i].split(',').map(v => v.trim());
+                const row = {};
+                headers.forEach((h, idx) => row[h] = values[idx]);
+                
+                if (row.id !== undefined && row.name) {
+                    nodes.push({
+                        id: parseInt(row.id),
+                        name: row.name,
+                        group: row.group || 'Group 0',
+                        connections: 0
+                    });
+                }
+                
+                if (row.source !== undefined && row.target !== undefined) {
+                    links.push({
+                        source: parseInt(row.source),
+                        target: parseInt(row.target)
+                    });
+                }
+            }
+            
+            return { nodes, links };
+        } else {
+            throw new Error('CSV格式错误');
+        }
+    }
+    
+    parseGraphML(content) {
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(content, 'text/xml');
+        
+        const nodeElements = xmlDoc.querySelectorAll('node');
+        const edgeElements = xmlDoc.querySelectorAll('edge');
+        
+        const nodes = Array.from(nodeElements).map((node, idx) => ({
+            id: idx,
+            name: node.getAttribute('id') || `Node ${idx}`,
+            group: 'Group 0',
+            connections: 0
+        }));
+        
+        const nodeIdMap = {};
+        nodeElements.forEach((node, idx) => {
+            nodeIdMap[node.getAttribute('id')] = idx;
+        });
+        
+        const links = Array.from(edgeElements).map(edge => ({
+            source: nodeIdMap[edge.getAttribute('source')],
+            target: nodeIdMap[edge.getAttribute('target')]
+        }));
+        
+        return { nodes, links };
+    }
+    
+    loadNetworkData(data) {
+        this.clearNetwork();
+        
+        this.nodes = data.nodes.map((node, idx) => ({
+            ...node,
+            id: idx,
+            connections: 0,
+            x: (Math.random() - 0.5) * 100,
+            y: (Math.random() - 0.5) * 100,
+            z: (Math.random() - 0.5) * 100,
+            vx: 0, vy: 0, vz: 0
+        }));
+        
+        this.links = data.links.filter(link => 
+            link.source < this.nodes.length && link.target < this.nodes.length
+        );
+        
+        for (const link of this.links) {
+            this.nodes[link.source].connections++;
+            this.nodes[link.target].connections++;
+        }
+        
+        this.applyLayout();
+        this.createVisuals();
+        this.updateInfo();
+    }
+    
+    exportData() {
+        const format = document.getElementById('exportFormat').value;
+        let content, filename, mimeType;
+        
+        switch (format) {
+            case 'json':
+                content = this.exportJSON();
+                filename = 'network.json';
+                mimeType = 'application/json';
+                break;
+            case 'csv':
+                content = this.exportCSV();
+                filename = 'network.csv';
+                mimeType = 'text/csv';
+                break;
+            case 'graphml':
+                content = this.exportGraphML();
+                filename = 'network.graphml';
+                mimeType = 'application/xml';
+                break;
+        }
+        
+        this.downloadFile(content, filename, mimeType);
+    }
+    
+    exportJSON() {
+        return JSON.stringify({
+            nodes: this.nodes.map(n => ({
+                id: n.id,
+                name: n.name,
+                group: n.group
+            })),
+            links: this.links
+        }, null, 2);
+    }
+    
+    exportCSV() {
+        let csv = 'id,name,group,source,target\n';
+        this.nodes.forEach(node => {
+            csv += `${node.id},"${node.name}","${node.group}",,\n`;
+        });
+        this.links.forEach(link => {
+            csv += `,,,"${link.source}","${link.target}"\n`;
+        });
+        return csv;
+    }
+    
+    exportGraphML() {
+        let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
+        xml += '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">\n';
+        xml += '  <graph id="G" edgedefault="undirected">\n';
+        
+        this.nodes.forEach(node => {
+            xml += `    <node id="n${node.id}"/>\n`;
+        });
+        
+        this.links.forEach((link, idx) => {
+            xml += `    <edge id="e${idx}" source="n${link.source}" target="n${link.target}"/>\n`;
+        });
+        
+        xml += '  </graph>\n';
+        xml += '</graphml>';
+        return xml;
+    }
+    
+    downloadFile(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+    
+    analyzeNetwork() {
+        const stats = this.calculateNetworkStats();
+        this.displayBasicStats(stats);
+        
+        document.getElementById('analysisPanel').classList.add('active');
+        
+        setTimeout(() => {
+            this.drawDegreeChart(stats.degreeDistribution);
+            this.drawClusteringChart(stats.clusteringCoefficients);
+            this.drawPathChart(stats.pathLengths);
+            this.drawCommunityChart(stats.communities);
+        }, 50);
+    }
+    
+    calculateNetworkStats() {
+        const n = this.nodes.length;
+        const adjacency = this.buildAdjacencyMatrix();
+        
+        const degrees = this.nodes.map(n => n.connections);
+        const avgDegree = degrees.reduce((a, b) => a + b, 0) / n;
+        
+        const degreeDistribution = {};
+        degrees.forEach(d => {
+            degreeDistribution[d] = (degreeDistribution[d] || 0) + 1;
+        });
+        
+        const clusteringCoefficients = this.calculateClusteringCoefficients(adjacency);
+        const avgClustering = clusteringCoefficients.reduce((a, b) => a + b, 0) / n;
+        
+        const pathLengths = this.calculateShortestPaths(adjacency);
+        const avgPathLength = pathLengths.sum / pathLengths.count;
+        const diameter = pathLengths.max;
+        
+        const communities = this.detectCommunities(adjacency);
+        
+        const density = (2 * this.links.length) / (n * (n - 1));
+        
+        return {
+            nodeCount: n,
+            linkCount: this.links.length,
+            avgDegree: avgDegree.toFixed(2),
+            maxDegree: Math.max(...degrees),
+            minDegree: Math.min(...degrees),
+            density: (density * 100).toFixed(2),
+            avgClustering: avgClustering.toFixed(4),
+            avgPathLength: avgPathLength.toFixed(2),
+            diameter,
+            degreeDistribution,
+            clusteringCoefficients,
+            pathLengths,
+            communities
+        };
+    }
+    
+    buildAdjacencyMatrix() {
+        const n = this.nodes.length;
+        const adj = Array(n).fill(null).map(() => new Set());
+        
+        for (const link of this.links) {
+            adj[link.source].add(link.target);
+            adj[link.target].add(link.source);
+        }
+        
+        return adj;
+    }
+    
+    calculateClusteringCoefficients(adjacency) {
+        const n = this.nodes.length;
+        const coefficients = [];
+        
+        for (let i = 0; i < n; i++) {
+            const neighbors = Array.from(adjacency[i]);
+            const k = neighbors.length;
+            
+            if (k < 2) {
+                coefficients.push(0);
+                continue;
+            }
+            
+            let edgesBetweenNeighbors = 0;
+            for (let a = 0; a < k; a++) {
+                for (let b = a + 1; b < k; b++) {
+                    if (adjacency[neighbors[a]].has(neighbors[b])) {
+                        edgesBetweenNeighbors++;
+                    }
+                }
+            }
+            
+            const possible = k * (k - 1) / 2;
+            coefficients.push(possible > 0 ? edgesBetweenNeighbors / possible : 0);
+        }
+        
+        return coefficients;
+    }
+    
+    calculateShortestPaths(adjacency) {
+        const n = this.nodes.length;
+        const distribution = {};
+        let sum = 0;
+        let count = 0;
+        let max = 0;
+        
+        for (let start = 0; start < n; start++) {
+            const distances = this.bfs(adjacency, start);
+            
+            for (let end = start + 1; end < n; end++) {
+                if (distances[end] !== -1) {
+                    const d = distances[end];
+                    distribution[d] = (distribution[d] || 0) + 1;
+                    sum += d;
+                    count++;
+                    max = Math.max(max, d);
+                }
+            }
+        }
+        
+        return { distribution, sum, count, max };
+    }
+    
+    bfs(adjacency, start) {
+        const n = adjacency.length;
+        const distances = Array(n).fill(-1);
+        const queue = [start];
+        distances[start] = 0;
+        
+        while (queue.length > 0) {
+            const current = queue.shift();
+            
+            for (const neighbor of adjacency[current]) {
+                if (distances[neighbor] === -1) {
+                    distances[neighbor] = distances[current] + 1;
+                    queue.push(neighbor);
+                }
+            }
+        }
+        
+        return distances;
+    }
+    
+    detectCommunities(adjacency) {
+        const n = this.nodes.length;
+        let communities = Array(n).fill(0).map((_, i) => i);
+        let changed = true;
+        
+        while (changed) {
+            changed = false;
+            
+            for (let i = 0; i < n; i++) {
+                const neighborCommunities = {};
+                
+                for (const neighbor of adjacency[i]) {
+                    const c = communities[neighbor];
+                    neighborCommunities[c] = (neighborCommunities[c] || 0) + 1;
+                }
+                
+                let maxCount = 0;
+                let bestCommunity = communities[i];
+                
+                for (const [c, count] of Object.entries(neighborCommunities)) {
+                    if (count > maxCount) {
+                        maxCount = count;
+                        bestCommunity = parseInt(c);
+                    }
+                }
+                
+                if (bestCommunity !== communities[i]) {
+                    communities[i] = bestCommunity;
+                    changed = true;
+                }
+            }
+        }
+        
+        const communitySizes = {};
+        communities.forEach(c => {
+            communitySizes[c] = (communitySizes[c] || 0) + 1;
+        });
+        
+        const uniqueCommunities = Object.keys(communitySizes).length;
+        
+        return { communities, sizes: communitySizes, count: uniqueCommunities };
+    }
+    
+    displayBasicStats(stats) {
+        const html = `
+            <div class="stat-item"><span class="stat-label">节点总数</span><span class="stat-value">${stats.nodeCount}</span></div>
+            <div class="stat-item"><span class="stat-label">连接总数</span><span class="stat-value">${stats.linkCount}</span></div>
+            <div class="stat-item"><span class="stat-label">平均度</span><span class="stat-value">${stats.avgDegree}</span></div>
+            <div class="stat-item"><span class="stat-label">最大/最小度</span><span class="stat-value">${stats.maxDegree} / ${stats.minDegree}</span></div>
+            <div class="stat-item"><span class="stat-label">网络密度</span><span class="stat-value">${stats.density}%</span></div>
+            <div class="stat-item"><span class="stat-label">平均聚类系数</span><span class="stat-value">${stats.avgClustering}</span></div>
+            <div class="stat-item"><span class="stat-label">平均路径长度</span><span class="stat-value">${stats.avgPathLength}</span></div>
+            <div class="stat-item"><span class="stat-label">网络直径</span><span class="stat-value">${stats.diameter}</span></div>
+            <div class="stat-item"><span class="stat-label">社区数量</span><span class="stat-value">${stats.communities.count}</span></div>
+        `;
+        document.getElementById('basicStats').innerHTML = html;
+    }
+    
+    drawDegreeChart(degreeDistribution) {
+        const canvas = document.getElementById('degreeChart');
+        const ctx = canvas.getContext('2d');
+        const { width, height } = this.setupCanvas(canvas);
+        this.clearCanvas(ctx, canvas, width, height);
+        
+        const degrees = Object.keys(degreeDistribution).map(Number).sort((a, b) => a - b);
+        const maxCount = Math.max(...Object.values(degreeDistribution));
+        
+        const colors = ['#e91e63', '#9c27b0', '#2196f3', '#4caf50', '#ff9800'];
+        const barWidth = Math.min(30, (width - 60) / degrees.length);
+        
+        degrees.forEach((degree, i) => {
+            const barHeight = (degreeDistribution[degree] / maxCount) * (height - 50);
+            const x = 40 + i * barWidth;
+            const y = height - 30 - barHeight;
+            
+            ctx.fillStyle = colors[i % colors.length];
+            ctx.fillRect(x, y, barWidth - 2, Math.max(1, barHeight));
+            
+            ctx.fillStyle = '#fff';
+            ctx.font = '10px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(degree, x + barWidth / 2 - 1, height - 15);
+        });
+        
+        ctx.fillStyle = '#aaa';
+        ctx.font = '11px Arial';
+        ctx.fillText('节点度', width / 2, height - 5);
+    }
+    
+    drawClusteringChart(coefficients) {
+        const canvas = document.getElementById('clusteringChart');
+        const ctx = canvas.getContext('2d');
+        const { width, height } = this.setupCanvas(canvas);
+        this.clearCanvas(ctx, canvas, width, height);
+        
+        const bins = 10;
+        const histogram = Array(bins).fill(0);
+        coefficients.forEach(c => {
+            const bin = Math.min(Math.floor(c * bins), bins - 1);
+            histogram[bin]++;
+        });
+        
+        const maxCount = Math.max(...histogram);
+        const barWidth = (width - 60) / bins;
+        const colors = ['#00bcd4'];
+        
+        histogram.forEach((count, i) => {
+            const barHeight = (count / maxCount) * (height - 50);
+            const x = 40 + i * barWidth;
+            const y = height - 30 - barHeight;
+            
+            ctx.fillStyle = colors[0];
+            ctx.globalAlpha = 0.7 + i * 0.03;
+            ctx.fillRect(x, y, barWidth - 2, Math.max(1, barHeight));
+            ctx.globalAlpha = 1;
+            
+            ctx.fillStyle = '#fff';
+            ctx.font = '9px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText((i / bins).toFixed(1), x + barWidth / 2 - 1, height - 15);
+        });
+        
+        ctx.fillStyle = '#aaa';
+        ctx.font = '11px Arial';
+        ctx.fillText('聚类系数', width / 2, height - 5);
+    }
+    
+    drawPathChart(pathLengths) {
+        const canvas = document.getElementById('pathChart');
+        const ctx = canvas.getContext('2d');
+        const { width, height } = this.setupCanvas(canvas);
+        this.clearCanvas(ctx, canvas, width, height);
+        
+        const distribution = pathLengths.distribution;
+        const lengths = Object.keys(distribution).map(Number).sort((a, b) => a - b);
+        const maxCount = Math.max(...Object.values(distribution));
+        
+        const barWidth = Math.min(40, (width - 60) / lengths.length);
+        
+        lengths.forEach((length, i) => {
+            const barHeight = (distribution[length] / maxCount) * (height - 50);
+            const x = 40 + i * barWidth;
+            const y = height - 30 - barHeight;
+            
+            const gradient = ctx.createLinearGradient(x, y, x, height - 30);
+            gradient.addColorStop(0, '#9c27b0');
+            gradient.addColorStop(1, '#e91e63');
+            
+            ctx.fillStyle = gradient;
+            ctx.fillRect(x, y, barWidth - 2, Math.max(1, barHeight));
+            
+            ctx.fillStyle = '#fff';
+            ctx.font = '10px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(length, x + barWidth / 2 - 1, height - 15);
+        });
+        
+        ctx.fillStyle = '#aaa';
+        ctx.font = '11px Arial';
+        ctx.fillText('路径长度', width / 2, height - 5);
+    }
+    
+    drawCommunityChart(communities) {
+        const canvas = document.getElementById('communityChart');
+        const ctx = canvas.getContext('2d');
+        const { width, height } = this.setupCanvas(canvas);
+        this.clearCanvas(ctx, canvas, width, height);
+        
+        const sizes = Object.values(communities.sizes).sort((a, b) => b - a).slice(0, 8);
+        const total = this.nodes.length;
+        const colors = ['#e91e63', '#9c27b0', '#2196f3', '#4caf50', '#ff9800', '#00bcd4', '#795548', '#607d8b'];
+        
+        const centerX = width / 2;
+        const centerY = height / 2 - 5;
+        const radius = Math.min(centerX, centerY) - 20;
+        
+        let startAngle = -Math.PI / 2;
+        
+        sizes.forEach((size, i) => {
+            const sliceAngle = (size / total) * Math.PI * 2;
+            
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY);
+            ctx.arc(centerX, centerY, radius, startAngle, startAngle + sliceAngle);
+            ctx.closePath();
+            
+            ctx.fillStyle = colors[i % colors.length];
+            ctx.fill();
+            
+            const midAngle = startAngle + sliceAngle / 2;
+            const labelX = centerX + Math.cos(midAngle) * (radius * 0.7);
+            const labelY = centerY + Math.sin(midAngle) * (radius * 0.7);
+            
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 10px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(size, labelX, labelY);
+            
+            startAngle += sliceAngle;
+        });
+        
+        if (sizes.length < Object.keys(communities.sizes).length) {
+            ctx.fillStyle = '#aaa';
+            ctx.font = '10px Arial';
+            ctx.fillText(`+${Object.keys(communities.sizes).length - sizes.length} 个`, centerX, height - 10);
+        }
+    }
+    
+    setupCanvas(canvas) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        const width = rect.width || 300;
+        const height = rect.height || 200;
+        
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+        
+        return { width, height };
+    }
+    
+    clearCanvas(ctx, canvas, width, height) {
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = 'rgba(30, 30, 50, 0.95)';
+        ctx.fillRect(0, 0, width, height);
     }
     
     onMouseMove(event) {
