@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { DataManager } from './dataManager.js';
+import { NetworkAnalyzer } from './networkAnalyzer.js';
+import { AnalyticsPanel } from './analyticsPanel.js';
 
 class NetworkGraph {
     constructor() {
@@ -21,9 +24,13 @@ class NetworkGraph {
         this.raycaster = new THREE.Raycaster();
         this.mouse = new THREE.Vector2();
         
+        this.dataManager = new DataManager(this);
+        this.analyzer = new NetworkAnalyzer(this);
+        
         this.init();
         this.generateNetwork();
         this.setupEventListeners();
+        this.setupDataControls();
         this.animate();
     }
     
@@ -68,6 +75,18 @@ class NetworkGraph {
         this.applyLayout();
         this.createVisuals();
         
+        this.updateInfo();
+    }
+    
+    loadNetworkData(nodes, links) {
+        this.clearNetwork();
+        
+        this.nodes = nodes;
+        this.links = links;
+        this.nodeCount = nodes.length;
+        
+        this.applyLayout();
+        this.createVisuals();
         this.updateInfo();
     }
     
@@ -305,7 +324,8 @@ class NetworkGraph {
             'Tumor Suppressor': 0x4caf50,
             'Kinase': 0xffeb3b,
             'Receptor': 0x9c27b0,
-            'Enzyme': 0x00bcd4
+            'Enzyme': 0x00bcd4,
+            'default': 0x888888
         };
         
         for (const node of this.nodes) {
@@ -406,6 +426,128 @@ class NetworkGraph {
             this.highlightMode = !this.highlightMode;
             e.target.classList.toggle('active');
         });
+    }
+    
+    setupDataControls() {
+        const controlsDiv = document.getElementById('controls');
+        
+        const dataControls = document.createElement('div');
+        dataControls.className = 'control-group data-controls';
+        dataControls.innerHTML = `
+            <label>数据操作</label>
+            <div class="btn-group">
+                <button id="importBtn" class="btn btn-small">导入数据</button>
+                <button id="exportBtn" class="btn btn-small">导出数据</button>
+            </div>
+            <input type="file" id="importFile" accept=".json,.csv,.graphml,.xml" style="display: none;">
+            <div class="export-options" id="exportOptions" style="display: none;">
+                <button class="btn btn-small export-format" data-format="json">JSON</button>
+                <button class="btn btn-small export-format" data-format="csv">CSV</button>
+                <button class="btn btn-small export-format" data-format="graphml">GraphML</button>
+            </div>
+        `;
+        
+        const analyticsControl = document.createElement('div');
+        analyticsControl.className = 'control-group';
+        analyticsControl.innerHTML = `
+            <button id="analyticsBtn" class="btn">网络分析</button>
+        `;
+        
+        controlsDiv.appendChild(dataControls);
+        controlsDiv.appendChild(analyticsControl);
+        
+        this.analyticsPanel = new AnalyticsPanel(this, this.analyzer);
+        
+        document.getElementById('importBtn').addEventListener('click', () => {
+            document.getElementById('importFile').click();
+        });
+        
+        document.getElementById('importFile').addEventListener('change', (e) => {
+            this.handleImport(e.target.files[0]);
+        });
+        
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            const exportOptions = document.getElementById('exportOptions');
+            exportOptions.style.display = exportOptions.style.display === 'none' ? 'flex' : 'none';
+        });
+        
+        document.querySelectorAll('.export-format').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.handleExport(btn.dataset.format);
+                document.getElementById('exportOptions').style.display = 'none';
+            });
+        });
+        
+        document.getElementById('analyticsBtn').addEventListener('click', () => {
+            console.log('网络分析按钮被点击');
+            if (this.analyticsPanel) {
+                this.analyticsPanel.toggle();
+            } else {
+                console.error('analyticsPanel 未初始化');
+            }
+        });
+    }
+    
+    async handleImport(file) {
+        if (!file) return;
+        
+        try {
+            const content = await file.text();
+            const extension = file.name.split('.').pop().toLowerCase();
+            
+            let data;
+            switch (extension) {
+                case 'json':
+                    data = this.dataManager.importFromJSON(content);
+                    break;
+                case 'csv':
+                    data = this.dataManager.importFromCSV(content);
+                    break;
+                case 'graphml':
+                case 'xml':
+                    data = this.dataManager.importFromGraphML(content);
+                    break;
+                default:
+                    throw new Error('不支持的文件格式');
+            }
+            
+            this.loadNetworkData(data.nodes, data.links);
+            alert(`成功导入 ${data.nodes.length} 个节点和 ${data.links.length} 条边`);
+        } catch (error) {
+            alert(`导入失败: ${error.message}`);
+        }
+        
+        document.getElementById('importFile').value = '';
+    }
+    
+    handleExport(format) {
+        try {
+            let content, filename, mimeType;
+            
+            switch (format) {
+                case 'json':
+                    content = this.dataManager.exportToJSON();
+                    filename = 'network.json';
+                    mimeType = 'application/json';
+                    break;
+                case 'csv':
+                    content = this.dataManager.exportToCSV();
+                    filename = 'network.csv';
+                    mimeType = 'text/csv';
+                    break;
+                case 'graphml':
+                    content = this.dataManager.exportToGraphML();
+                    filename = 'network.graphml';
+                    mimeType = 'application/xml';
+                    break;
+                default:
+                    throw new Error('不支持的导出格式');
+            }
+            
+            this.dataManager.downloadFile(content, filename, mimeType);
+        } catch (error) {
+            alert(`导出失败: ${error.message}`);
+        }
     }
     
     onMouseMove(event) {
