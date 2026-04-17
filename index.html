@@ -55,6 +55,40 @@
         <div class="control-group">
             <button id="highlightBtn" class="btn">高亮模式</button>
         </div>
+        
+        <div class="control-section">
+            <h3>数据导入导出</h3>
+            <div class="control-group">
+                <label>导入数据</label>
+                <select id="importFormat">
+                    <option value="json">JSON</option>
+                    <option value="csv">CSV</option>
+                    <option value="graphml">GraphML</option>
+                </select>
+                <input type="file" id="importFile" accept=".json,.csv,.graphml" style="display: none;">
+                <button id="importBtn" class="btn btn-secondary">选择文件导入</button>
+            </div>
+            
+            <div class="control-group">
+                <label>导出数据</label>
+                <select id="exportFormat">
+                    <option value="json">JSON</option>
+                    <option value="csv">CSV</option>
+                    <option value="graphml">GraphML</option>
+                </select>
+                <button id="exportBtn" class="btn btn-secondary">导出当前图谱</button>
+            </div>
+        </div>
+        
+        <div class="control-section">
+            <h3>网络统计分析</h3>
+            <div class="control-group">
+                <button id="analyzeBtn" class="btn btn-secondary">运行分析</button>
+            </div>
+            <div class="control-group">
+                <button id="showStatsBtn" class="btn btn-secondary">查看统计结果</button>
+            </div>
+        </div>
     </div>
     
     <div id="info">
@@ -64,6 +98,62 @@
     </div>
     
     <div id="tooltip"></div>
+    
+    <div id="statsPanel" class="stats-panel">
+        <div class="stats-header">
+            <h2>网络统计分析</h2>
+            <button id="closeStatsBtn" class="close-btn">×</button>
+        </div>
+        <div class="stats-content">
+            <div class="stats-summary">
+                <div class="stat-item">
+                    <span class="stat-label">节点数量</span>
+                    <span id="statNodes" class="stat-value">0</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">边数量</span>
+                    <span id="statEdges" class="stat-value">0</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">平均度</span>
+                    <span id="statAvgDegree" class="stat-value">0</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">平均聚类系数</span>
+                    <span id="statClustering" class="stat-value">0</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">社区数量</span>
+                    <span id="statCommunities" class="stat-value">0</span>
+                </div>
+            </div>
+            
+            <div class="chart-container">
+                <h3>度分布</h3>
+                <canvas id="degreeChart"></canvas>
+            </div>
+            
+            <div class="chart-container">
+                <h3>聚类系数分布</h3>
+                <canvas id="clusteringChart"></canvas>
+            </div>
+            
+            <div class="chart-container">
+                <h3>社区大小分布</h3>
+                <canvas id="communityChart"></canvas>
+            </div>
+            
+            <div class="path-analysis">
+                <h3>最短路径分析</h3>
+                <div class="path-input">
+                    <input type="text" id="sourceNode" placeholder="源节点ID">
+                    <input type="text" id="targetNode" placeholder="目标节点ID">
+                    <button id="calcPathBtn" class="btn btn-secondary">计算路径</button>
+                </div>
+                <div id="pathResult" class="path-result"></div>
+            </div>
+        </div>
+    </div>
     
     <script type="module" src="src/main.js"></script>
 </body>
