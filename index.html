@@ -55,6 +55,65 @@
         <div class="control-group">
             <button id="highlightBtn" class="btn">高亮模式</button>
         </div>
+        
+        <div class="section-divider"></div>
+        
+        <h3>数据导入导出</h3>
+        
+        <div class="control-group">
+            <label>导入数据</label>
+            <input type="file" id="importFile" accept=".json,.csv,.graphml">
+            <button id="importBtn" class="btn btn-secondary">导入</button>
+        </div>
+        
+        <div class="control-group">
+            <label>导出格式</label>
+            <select id="exportFormat">
+                <option value="json">JSON</option>
+                <option value="csv">CSV</option>
+                <option value="graphml">GraphML</option>
+            </select>
+            <button id="exportBtn" class="btn btn-secondary">导出</button>
+        </div>
+        
+        <div class="section-divider"></div>
+        
+        <h3>网络分析</h3>
+        
+        <div class="control-group">
+            <button id="analyzeBtn" class="btn btn-primary">分析网络</button>
+        </div>
+    </div>
+    
+    <div id="analysisPanel" class="panel">
+        <div class="panel-header">
+            <h3>网络统计分析</h3>
+            <button id="closePanel" class="close-btn">×</button>
+        </div>
+        <div class="panel-content">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <h4>基本信息</h4>
+                    <div id="basicStats"></div>
+                </div>
+                <div class="stat-card">
+                    <h4>节点度分布</h4>
+                    <canvas id="degreeChart" width="300" height="200"></canvas>
+                </div>
+                <div class="stat-card">
+                    <h4>聚类系数分布</h4>
+                    <canvas id="clusteringChart" width="300" height="200"></canvas>
+                </div>
+                <div class="stat-card">
+                    <h4>最短路径分布</h4>
+                    <canvas id="pathChart" width="300" height="200"></canvas>
+                </div>
+                <div class="stat-card">
+                    <h4>社区发现</h4>
+                    <canvas id="communityChart" width="300" height="200"></canvas>
+                </div>
+            </div>
+        </div>
     </div>
     
     <div id="info">
