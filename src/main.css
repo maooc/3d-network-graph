@@ -30,6 +30,8 @@ body {
     backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     max-width: 280px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
 }
 
 #controls h2 {
@@ -135,4 +137,45 @@ input[type="range"] {
 
 #tooltip .detail {
     color: #aaa;
+}
+
+/* 数据操作按钮样式 */
+.btn-group {
+    display: flex;
+    gap: 8px;
+}
+
+.btn-group .btn {
+    flex: 1;
+    padding: 8px 10px;
+    font-size: 12px;
+}
+
+.btn-small {
+    padding: 6px 12px;
+    font-size: 12px;
+}
+
+.export-options {
+    display: flex;
+    gap: 5px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+}
+
+.export-options .btn {
+    flex: 1;
+    min-width: 60px;
+    padding: 6px 8px;
+    font-size: 11px;
+    background: linear-gradient(135deg, #2196f3 0%, #1976d2 100%);
+}
+
+.export-options .btn:hover {
+    box-shadow: 0 3px 15px rgba(33, 150, 243, 0.4);
+}
+
+.data-controls {
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding-top: 15px;
 }
