@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { Chart, registerables } from 'chart.js';
+
+Chart.register(...registerables);
 
 class NetworkGraph {
     constructor() {
@@ -20,6 +23,8 @@ class NetworkGraph {
         this.lastTime = performance.now();
         this.raycaster = new THREE.Raycaster();
         this.mouse = new THREE.Vector2();
+        this.stats = null;
+        this.charts = {};
         
         this.init();
         this.generateNetwork();
@@ -405,6 +410,746 @@ class NetworkGraph {
         document.getElementById('highlightBtn').addEventListener('click', (e) => {
             this.highlightMode = !this.highlightMode;
             e.target.classList.toggle('active');
+        });
+        
+        this.setupImportExportListeners();
+        this.setupStatsListeners();
+    }
+    
+    setupImportExportListeners() {
+        const importBtn = document.getElementById('importBtn');
+        const importFile = document.getElementById('importFile');
+        
+        importBtn.addEventListener('click', () => {
+            importFile.click();
+        });
+        
+        importFile.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                this.importData(file);
+            }
+        });
+        
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            this.exportData();
+        });
+    }
+    
+    setupStatsListeners() {
+        document.getElementById('analyzeBtn').addEventListener('click', () => {
+            this.analyzeNetwork();
+        });
+        
+        document.getElementById('showStatsBtn').addEventListener('click', () => {
+            this.toggleStatsPanel();
+        });
+        
+        document.getElementById('closeStatsBtn').addEventListener('click', () => {
+            this.toggleStatsPanel();
+        });
+        
+        document.getElementById('calcPathBtn').addEventListener('click', () => {
+            this.calculateShortestPath();
+        });
+    }
+    
+    async importData(file) {
+        const format = document.getElementById('importFormat').value;
+        const reader = new FileReader();
+        
+        reader.onload = (e) => {
+            try {
+                const content = e.target.result;
+                let data;
+                
+                switch (format) {
+                    case 'json':
+                        data = this.parseJSON(content);
+                        break;
+                    case 'csv':
+                        data = this.parseCSV(content);
+                        break;
+                    case 'graphml':
+                        data = this.parseGraphML(content);
+                        break;
+                }
+                
+                if (data) {
+                    this.loadImportedData(data);
+                    alert('数据导入成功！');
+                }
+            } catch (error) {
+                alert('导入失败：' + error.message);
+            }
+        };
+        
+        reader.readAsText(file);
+    }
+    
+    parseJSON(content) {
+        const json = JSON.parse(content);
+        
+        if (json.nodes && json.links) {
+            return json;
+        } else if (Array.isArray(json)) {
+            const nodes = [];
+            const links = [];
+            
+            json.forEach((item, index) => {
+                nodes.push({
+                    id: index,
+                    name: item.name || item.label || `Node ${index}`,
+                    group: item.group || item.type || 'Default',
+                    connections: 0
+                });
+                
+                if (item.connections || item.neighbors) {
+                    const neighbors = item.connections || item.neighbors;
+                    neighbors.forEach(target => {
+                        if (target > index) {
+                            links.push({ source: index, target });
+                        }
+                    });
+                }
+            });
+            
+            return { nodes, links };
+        }
+        
+        throw new Error('无法识别的JSON格式');
+    }
+    
+    parseCSV(content) {
+        const lines = content.trim().split('\n');
+        const nodes = [];
+        const links = [];
+        const nodeMap = new Map();
+        
+        const isEdgeList = lines[0].includes(',') && lines[0].split(',').length >= 2;
+        
+        if (isEdgeList) {
+            lines.forEach((line, index) => {
+                if (index === 0 && (line.includes('source') || line.includes('from'))) return;
+                
+                const parts = line.split(',').map(p => p.trim());
+                if (parts.length >= 2) {
+                    const sourceName = parts[0];
+                    const targetName = parts[1];
+                    
+                    if (!nodeMap.has(sourceName)) {
+                        const id = nodes.length;
+                        nodeMap.set(sourceName, id);
+                        nodes.push({
+                            id,
+                            name: sourceName,
+                            group: parts[2] || 'Default',
+                            connections: 0
+                        });
+                    }
+                    
+                    if (!nodeMap.has(targetName)) {
+                        const id = nodes.length;
+                        nodeMap.set(targetName, id);
+                        nodes.push({
+                            id,
+                            name: targetName,
+                            group: parts[3] || 'Default',
+                            connections: 0
+                        });
+                    }
+                    
+                    links.push({
+                        source: nodeMap.get(sourceName),
+                        target: nodeMap.get(targetName)
+                    });
+                }
+            });
+        } else {
+            lines.forEach((line, index) => {
+                if (index === 0) return;
+                
+                const parts = line.split(',').map(p => p.trim());
+                if (parts.length >= 1) {
+                    nodes.push({
+                        id: index - 1,
+                        name: parts[0],
+                        group: parts[1] || 'Default',
+                        connections: 0
+                    });
+                }
+            });
+        }
+        
+        return { nodes, links };
+    }
+    
+    parseGraphML(content) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(content, 'text/xml');
+        
+        const nodes = [];
+        const links = [];
+        const nodeMap = new Map();
+        
+        const nodeElements = doc.querySelectorAll('node');
+        nodeElements.forEach((nodeEl, index) => {
+            const id = nodeEl.getAttribute('id');
+            const nameEl = nodeEl.querySelector('data[key="name"], data[key="label"]');
+            const groupEl = nodeEl.querySelector('data[key="group"], data[key="type"]');
+            
+            nodeMap.set(id, index);
+            nodes.push({
+                id: index,
+                originalId: id,
+                name: nameEl ? nameEl.textContent : `Node ${index}`,
+                group: groupEl ? groupEl.textContent : 'Default',
+                connections: 0
+            });
+        });
+        
+        const edgeElements = doc.querySelectorAll('edge');
+        edgeElements.forEach(edgeEl => {
+            const source = edgeEl.getAttribute('source');
+            const target = edgeEl.getAttribute('target');
+            
+            if (nodeMap.has(source) && nodeMap.has(target)) {
+                links.push({
+                    source: nodeMap.get(source),
+                    target: nodeMap.get(target)
+                });
+            }
+        });
+        
+        return { nodes, links };
+    }
+    
+    loadImportedData(data) {
+        this.clearNetwork();
+        
+        this.nodes = data.nodes.map((node, index) => ({
+            ...node,
+            id: index,
+            connections: 0,
+            x: (Math.random() - 0.5) * 100,
+            y: (Math.random() - 0.5) * 100,
+            z: (Math.random() - 0.5) * 100,
+            vx: 0, vy: 0, vz: 0
+        }));
+        
+        this.links = data.links.map(link => ({
+            source: typeof link.source === 'object' ? link.source.id : link.source,
+            target: typeof link.target === 'object' ? link.target.id : link.target
+        }));
+        
+        this.links.forEach(link => {
+            if (this.nodes[link.source]) this.nodes[link.source].connections++;
+            if (this.nodes[link.target]) this.nodes[link.target].connections++;
+        });
+        
+        this.applyLayout();
+        this.createVisuals();
+        this.updateInfo();
+    }
+    
+    exportData() {
+        const format = document.getElementById('exportFormat').value;
+        let content, filename, mimeType;
+        
+        const exportNodes = this.nodes.map(node => ({
+            id: node.id,
+            name: node.name,
+            group: node.group,
+            connections: node.connections
+        }));
+        
+        const exportLinks = this.links.map(link => ({
+            source: link.source,
+            target: link.target
+        }));
+        
+        switch (format) {
+            case 'json':
+                content = JSON.stringify({ nodes: exportNodes, links: exportLinks }, null, 2);
+                filename = 'network.json';
+                mimeType = 'application/json';
+                break;
+                
+            case 'csv':
+                content = this.exportAsCSV(exportNodes, exportLinks);
+                filename = 'network.csv';
+                mimeType = 'text/csv';
+                break;
+                
+            case 'graphml':
+                content = this.exportAsGraphML(exportNodes, exportLinks);
+                filename = 'network.graphml';
+                mimeType = 'application/xml';
+                break;
+        }
+        
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+    
+    exportAsCSV(nodes, links) {
+        let csv = 'source,target\n';
+        
+        links.forEach(link => {
+            const sourceName = nodes[link.source] ? nodes[link.source].name : link.source;
+            const targetName = nodes[link.target] ? nodes[link.target].name : link.target;
+            csv += `${sourceName},${targetName}\n`;
+        });
+        
+        return csv;
+    }
+    
+    exportAsGraphML(nodes, links) {
+        let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
+        xml += '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">\n';
+        xml += '  <key id="name" for="node" attr.name="name" attr.type="string"/>\n';
+        xml += '  <key id="group" for="node" attr.name="group" attr.type="string"/>\n';
+        xml += '  <graph id="G" edgedefault="undirected">\n';
+        
+        nodes.forEach(node => {
+            xml += `    <node id="${node.id}">\n`;
+            xml += `      <data key="name">${node.name}</data>\n`;
+            xml += `      <data key="group">${node.group}</data>\n`;
+            xml += `    </node>\n`;
+        });
+        
+        links.forEach((link, index) => {
+            xml += `    <edge id="e${index}" source="${link.source}" target="${link.target}"/>\n`;
+        });
+        
+        xml += '  </graph>\n';
+        xml += '</graphml>';
+        
+        return xml;
+    }
+    
+    analyzeNetwork() {
+        this.stats = {
+            nodeCount: this.nodes.length,
+            edgeCount: this.links.length,
+            degreeDistribution: this.calculateDegreeDistribution(),
+            clusteringCoefficients: this.calculateClusteringCoefficients(),
+            communities: this.detectCommunities()
+        };
+        
+        this.stats.avgDegree = this.calculateAverageDegree();
+        this.stats.avgClustering = this.calculateAverageClustering();
+    }
+    
+    calculateDegreeDistribution() {
+        const degrees = new Map();
+        
+        this.nodes.forEach(node => {
+            degrees.set(node.id, 0);
+        });
+        
+        this.links.forEach(link => {
+            degrees.set(link.source, (degrees.get(link.source) || 0) + 1);
+            degrees.set(link.target, (degrees.get(link.target) || 0) + 1);
+        });
+        
+        const distribution = {};
+        degrees.forEach(degree => {
+            distribution[degree] = (distribution[degree] || 0) + 1;
+        });
+        
+        return distribution;
+    }
+    
+    calculateClusteringCoefficients() {
+        const coefficients = [];
+        const adjacency = this.buildAdjacencyList();
+        
+        this.nodes.forEach(node => {
+            const neighbors = adjacency.get(node.id) || new Set();
+            const neighborArray = Array.from(neighbors);
+            
+            if (neighborArray.length < 2) {
+                coefficients.push({ nodeId: node.id, coefficient: 0 });
+                return;
+            }
+            
+            let triangles = 0;
+            let possibleTriangles = (neighborArray.length * (neighborArray.length - 1)) / 2;
+            
+            for (let i = 0; i < neighborArray.length; i++) {
+                for (let j = i + 1; j < neighborArray.length; j++) {
+                    const ni = neighborArray[i];
+                    const nj = neighborArray[j];
+                    if (adjacency.get(ni)?.has(nj)) {
+                        triangles++;
+                    }
+                }
+            }
+            
+            const coefficient = possibleTriangles > 0 ? triangles / possibleTriangles : 0;
+            coefficients.push({ nodeId: node.id, coefficient });
+        });
+        
+        return coefficients;
+    }
+    
+    buildAdjacencyList() {
+        const adjacency = new Map();
+        
+        this.nodes.forEach(node => {
+            adjacency.set(node.id, new Set());
+        });
+        
+        this.links.forEach(link => {
+            adjacency.get(link.source)?.add(link.target);
+            adjacency.get(link.target)?.add(link.source);
+        });
+        
+        return adjacency;
+    }
+    
+    detectCommunities() {
+        const adjacency = this.buildAdjacencyList();
+        const communities = new Map();
+        let communityId = 0;
+        
+        const visited = new Set();
+        
+        this.nodes.forEach(node => {
+            if (!visited.has(node.id)) {
+                const community = this.bfsCommunity(node.id, adjacency, visited);
+                community.forEach(nodeId => {
+                    communities.set(nodeId, communityId);
+                });
+                communityId++;
+            }
+        });
+        
+        const communitySizes = {};
+        communities.forEach(comm => {
+            communitySizes[comm] = (communitySizes[comm] || 0) + 1;
+        });
+        
+        return {
+            assignments: communities,
+            count: communityId,
+            sizes: communitySizes
+        };
+    }
+    
+    bfsCommunity(startNode, adjacency, visited) {
+        const community = new Set();
+        const queue = [startNode];
+        
+        while (queue.length > 0) {
+            const node = queue.shift();
+            
+            if (visited.has(node)) continue;
+            
+            visited.add(node);
+            community.add(node);
+            
+            const neighbors = adjacency.get(node) || new Set();
+            neighbors.forEach(neighbor => {
+                if (!visited.has(neighbor)) {
+                    queue.push(neighbor);
+                }
+            });
+        }
+        
+        return community;
+    }
+    
+    calculateAverageDegree() {
+        const distribution = this.stats.degreeDistribution;
+        let totalDegree = 0;
+        let count = 0;
+        
+        Object.entries(distribution).forEach(([degree, frequency]) => {
+            totalDegree += parseInt(degree) * frequency;
+            count += frequency;
+        });
+        
+        return count > 0 ? (totalDegree / count).toFixed(2) : 0;
+    }
+    
+    calculateAverageClustering() {
+        const coefficients = this.stats.clusteringCoefficients;
+        const sum = coefficients.reduce((acc, item) => acc + item.coefficient, 0);
+        return coefficients.length > 0 ? (sum / coefficients.length).toFixed(4) : 0;
+    }
+    
+    calculateShortestPath() {
+        const sourceId = parseInt(document.getElementById('sourceNode').value);
+        const targetId = parseInt(document.getElementById('targetNode').value);
+        const resultDiv = document.getElementById('pathResult');
+        
+        if (isNaN(sourceId) || isNaN(targetId)) {
+            resultDiv.className = 'path-result error';
+            resultDiv.textContent = '请输入有效的节点ID';
+            return;
+        }
+        
+        if (sourceId < 0 || sourceId >= this.nodes.length || 
+            targetId < 0 || targetId >= this.nodes.length) {
+            resultDiv.className = 'path-result error';
+            resultDiv.textContent = '节点ID超出范围';
+            return;
+        }
+        
+        if (sourceId === targetId) {
+            resultDiv.className = 'path-result success';
+            resultDiv.textContent = '源节点和目标节点相同';
+            return;
+        }
+        
+        const adjacency = this.buildAdjacencyList();
+        const { distance, path } = this.bfsShortestPath(sourceId, targetId, adjacency);
+        
+        if (distance === -1) {
+            resultDiv.className = 'path-result error';
+            resultDiv.textContent = '两个节点之间不存在路径';
+        } else {
+            resultDiv.className = 'path-result success';
+            const pathNames = path.map(id => this.nodes[id].name);
+            resultDiv.innerHTML = `
+                <strong>最短路径长度：</strong>${distance}<br>
+                <strong>路径：</strong>${pathNames.join(' → ')}
+            `;
+        }
+    }
+    
+    bfsShortestPath(source, target, adjacency) {
+        const visited = new Map();
+        const queue = [{ node: source, distance: 0, path: [source] }];
+        visited.set(source, true);
+        
+        while (queue.length > 0) {
+            const { node, distance, path } = queue.shift();
+            
+            if (node === target) {
+                return { distance, path };
+            }
+            
+            const neighbors = adjacency.get(node) || new Set();
+            neighbors.forEach(neighbor => {
+                if (!visited.has(neighbor)) {
+                    visited.set(neighbor, true);
+                    queue.push({
+                        node: neighbor,
+                        distance: distance + 1,
+                        path: [...path, neighbor]
+                    });
+                }
+            });
+        }
+        
+        return { distance: -1, path: [] };
+    }
+    
+    toggleStatsPanel() {
+        const panel = document.getElementById('statsPanel');
+        panel.classList.toggle('open');
+        
+        if (panel.classList.contains('open')) {
+            if (!this.stats) {
+                this.analyzeNetwork();
+            }
+            this.updateStatsDisplay();
+        }
+    }
+    
+    updateStatsDisplay() {
+        if (!this.stats) return;
+        
+        document.getElementById('statNodes').textContent = this.stats.nodeCount;
+        document.getElementById('statEdges').textContent = this.stats.edgeCount;
+        document.getElementById('statAvgDegree').textContent = this.stats.avgDegree;
+        document.getElementById('statClustering').textContent = this.stats.avgClustering;
+        document.getElementById('statCommunities').textContent = this.stats.communities.count;
+        
+        this.renderCharts();
+    }
+    
+    renderCharts() {
+        this.renderDegreeChart();
+        this.renderClusteringChart();
+        this.renderCommunityChart();
+    }
+    
+    renderDegreeChart() {
+        const ctx = document.getElementById('degreeChart').getContext('2d');
+        
+        if (this.charts.degree) {
+            this.charts.degree.destroy();
+        }
+        
+        const distribution = this.stats.degreeDistribution;
+        const labels = Object.keys(distribution).sort((a, b) => parseInt(a) - parseInt(b));
+        const data = labels.map(k => distribution[k]);
+        
+        this.charts.degree = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [{
+                    label: '节点数量',
+                    data,
+                    backgroundColor: 'rgba(233, 30, 99, 0.6)',
+                    borderColor: 'rgba(233, 30, 99, 1)',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: '度数',
+                            color: '#fff'
+                        },
+                        ticks: { color: '#aaa' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: {
+                            display: true,
+                            text: '节点数量',
+                            color: '#fff'
+                        },
+                        ticks: { color: '#aaa' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+    }
+    
+    renderClusteringChart() {
+        const ctx = document.getElementById('clusteringChart').getContext('2d');
+        
+        if (this.charts.clustering) {
+            this.charts.clustering.destroy();
+        }
+        
+        const coefficients = this.stats.clusteringCoefficients;
+        const bins = {};
+        const binSize = 0.1;
+        
+        coefficients.forEach(item => {
+            const bin = Math.floor(item.coefficient / binSize) * binSize;
+            const binLabel = bin.toFixed(1) + '-' + (bin + binSize).toFixed(1);
+            bins[binLabel] = (bins[binLabel] || 0) + 1;
+        });
+        
+        const labels = Object.keys(bins).sort();
+        const data = labels.map(k => bins[k]);
+        
+        this.charts.clustering = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [{
+                    label: '节点数量',
+                    data,
+                    backgroundColor: 'rgba(156, 39, 176, 0.6)',
+                    borderColor: 'rgba(156, 39, 176, 1)',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: '聚类系数',
+                            color: '#fff'
+                        },
+                        ticks: { color: '#aaa' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        title: {
+                            display: true,
+                            text: '节点数量',
+                            color: '#fff'
+                        },
+                        ticks: { color: '#aaa' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                }
+            }
+        });
+    }
+    
+    renderCommunityChart() {
+        const ctx = document.getElementById('communityChart').getContext('2d');
+        
+        if (this.charts.community) {
+            this.charts.community.destroy();
+        }
+        
+        const sizes = this.stats.communities.sizes;
+        const labels = Object.keys(sizes).map(k => `社区 ${parseInt(k) + 1}`);
+        const data = Object.values(sizes);
+        
+        const colors = [
+            'rgba(233, 30, 99, 0.6)',
+            'rgba(156, 39, 176, 0.6)',
+            'rgba(33, 150, 243, 0.6)',
+            'rgba(76, 175, 80, 0.6)',
+            'rgba(255, 152, 0, 0.6)',
+            'rgba(0, 188, 212, 0.6)',
+            'rgba(255, 87, 34, 0.6)',
+            'rgba(63, 81, 181, 0.6)',
+            'rgba(139, 195, 74, 0.6)',
+            'rgba(244, 67, 54, 0.6)'
+        ];
+        
+        this.charts.community = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels,
+                datasets: [{
+                    data,
+                    backgroundColor: colors.slice(0, data.length),
+                    borderColor: 'rgba(10, 10, 26, 1)',
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: {
+                            color: '#fff',
+                            padding: 10
+                        }
+                    }
+                }
+            }
         });
     }
     

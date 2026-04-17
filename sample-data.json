@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    { "id": 0, "name": "Alice", "group": "Team A" },
+    { "id": 1, "name": "Bob", "group": "Team A" },
+    { "id": 2, "name": "Charlie", "group": "Team B" },
+    { "id": 3, "name": "David", "group": "Team B" },
+    { "id": 4, "name": "Eve", "group": "Team C" },
+    { "id": 5, "name": "Frank", "group": "Team C" }
+  ],
+  "links": [
+    { "source": 0, "target": 1 },
+    { "source": 0, "target": 2 },
+    { "source": 1, "target": 3 },
+    { "source": 2, "target": 3 },
+    { "source": 2, "target": 4 },
+    { "source": 3, "target": 5 },
+    { "source": 4, "target": 5 }
+  ]
+}
