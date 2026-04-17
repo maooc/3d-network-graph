@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D网络图可视化</title>
+    <link rel="stylesheet" href="src/main.css">
+</head>
+<body>
+    <div id="container"></div>
+    
+    <div id="controls">
+        <h2>3D网络图可视化</h2>
+        <p>力导向布局网络图</p>
+        
+        <div class="control-group">
+            <label>数据集</label>
+            <select id="dataset">
+                <option value="social">社交网络</option>
+                <option value="tech">技术栈</option>
+                <option value="biology">生物网络</option>
+                <option value="random">随机网络</option>
+            </select>
+        </div>
+        
+        <div class="control-group">
+            <label>布局算法</label>
+            <select id="layout">
+                <option value="force3d">3D力导向</option>
+                <option value="sphere">球形布局</option>
+                <option value="helix">螺旋布局</option>
+                <option value="tree">树形布局</option>
+            </select>
+        </div>
+        
+        <div class="control-group">
+            <label>节点数量</label>
+            <input type="range" id="nodeCount" min="20" max="200" step="10" value="80">
+        </div>
+        
+        <div class="control-group">
+            <label>连接密度</label>
+            <input type="range" id="linkDensity" min="1" max="5" step="0.5" value="2">
+        </div>
+        
+        <div class="control-group">
+            <label>力强度</label>
+            <input type="range" id="forceStrength" min="0.1" max="2" step="0.1" value="0.5">
+        </div>
+        
+        <div class="control-group">
+            <button id="generateBtn" class="btn">生成网络</button>
+        </div>
+        
+        <div class="control-group">
+            <button id="highlightBtn" class="btn">高亮模式</button>
+        </div>
+    </div>
+    
+    <div id="info">
+        <span id="nodeInfo">节点: 0</span>
+        <span id="linkInfo">连接: 0</span>
+        <span id="fps">FPS: 0</span>
+    </div>
+    
+    <div id="tooltip"></div>
+    
+    <script type="module" src="src/main.js"></script>
+</body>
+</html>
